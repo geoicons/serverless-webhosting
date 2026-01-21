@@ -1,0 +1,33 @@
+on:
+    workflow_call:
+        inputs:
+            working-directory:
+                type: string
+                required: true
+                default: .
+
+            stack-name:
+                type: string
+                required: true
+                default: RequestRocket-stack
+
+            environment:
+                type: string
+                required: true
+                default: dev
+
+            aws-region:
+                type: string
+                required: true
+                default: ap-southeast-2
+
+jobs:
+    call-base:
+        name: "Check Dev workflow"
+        if: always()
+        uses: ./.github/workflows/requestrocket_check_base.yaml
+        with:
+            working-directory: ${{ inputs.working-directory }}
+            stack-name: ${{ inputs.stack-name }}
+            environment: ${{ inputs.environment }}
+            aws-region: ${{ inputs.aws-region }}

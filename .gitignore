@@ -1,0 +1,8 @@
+node_modules
+cdk.out
+**/*.js
+!src/reactfrontend/dist/*
+!src/vuefrontend/dist/*
+!src/vuefrontend/**/*.js
+!src/reactfrontend/**/*.js
+.vscode/*

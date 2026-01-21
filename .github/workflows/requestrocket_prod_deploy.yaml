@@ -1,0 +1,16 @@
+name: "prod deploy"
+
+on:
+    push:
+        branches:
+            - prod
+
+jobs:
+    deploy:
+        uses: ./.github/workflows/requestrocket_deploy_prod.yaml
+        with:
+            working-directory: .
+            stack-name: "RequestRocket-website-stack"
+            environment: "prod"
+            aws-region: "ap-southeast-2"
+        secrets: inherit

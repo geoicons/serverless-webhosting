@@ -1,0 +1,62 @@
+on:
+    workflow_call:
+        inputs:
+            working-directory:
+                type: string
+                required: true
+
+            environment:
+                type: string
+                required: true
+
+            aws-region:
+                type: string
+                required: true
+
+            stack-name:
+                type: string
+                required: true
+
+defaults:
+    run:
+        shell: bash
+
+jobs:
+    cdk_deploy:
+        name: "Deploy to AWS"
+        runs-on: ubuntu-latest
+        environment: ${{ inputs.environment }}
+        steps:
+            - name: "Checkout"
+              uses: actions/checkout@v4
+
+            - name: "Setup Node"
+              uses: actions/setup-node@v4
+              with:
+                  node-version: 22
+
+            - name: "Setup CDK"
+              run: yarn global add aws-cdk
+
+            - name: "Print directory structure and file contents"
+              working-directory: ${{ inputs.working-directory }}
+              run: |
+                  echo "Directory structure and file contents:"
+                  ls -R
+
+            - name: "Install dependencies"
+              working-directory: ${{ inputs.working-directory }}
+              run: |
+                  echo "Installing Stack dependencies..."
+                  yarn installall --force
+
+            - name: "Build all"
+              working-directory: ${{ inputs.working-directory }}
+              run: |
+                  echo "Building Stack, Frontend and Backend..."
+                  yarn buildall
+
+            - name: "Synthesize"
+              working-directory: ${{ inputs.working-directory }}
+              run: |
+                  yarn cdk synth || { echo "CDK synth failed"; exit 1; }

@@ -1,0 +1,41 @@
+on:
+    workflow_call:
+        inputs:
+            working-directory:
+                type: string
+                required: true
+                default: .
+
+            stack-name:
+                type: string
+                required: true
+
+            environment:
+                type: string
+                required: true
+
+            aws-region:
+                type: string
+                required: true
+                default: ap-southeast-2
+
+        secrets:
+            AWS_ACCESS_KEY_ID_DEV:
+                required: true
+
+            AWS_SECRET_ACCESS_KEY_DEV:
+                required: true
+
+jobs:
+    call-base:
+        name: "Call Dev workflow"
+        if: always()
+        uses: ./.github/workflows/requestrocket_deploy_base.yaml
+        with:
+            working-directory: ${{ inputs.working-directory }}
+            stack-name: ${{ inputs.stack-name }}
+            environment: ${{ inputs.environment }}
+            aws-region: ${{ inputs.aws-region }}
+        secrets:
+            AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID_DEV }}
+            AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY_DEV }}
