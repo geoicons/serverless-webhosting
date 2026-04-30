@@ -1,9 +1,9 @@
 {
-  "name": "RequestRocket-website",
+  "name": "Serverless-website",
   "private": true,
   "version": "0.1.0",
-  "description": "AWS entity store service target.",
-  "author": "GEO",
+  "description": "Serverless website service target.",
+  "author": "RequestRocket",
   "license": "CC-BY-NC-4.0",
   "scripts": {
     "build": "tsc",

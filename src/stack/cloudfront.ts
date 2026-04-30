@@ -1,48 +1,57 @@
 import * as s3 from "aws-cdk-lib/aws-s3";
+import * as acm from "aws-cdk-lib/aws-certificatemanager";
 import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
 import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
+import { Duration } from "aws-cdk-lib";
 import { Construct } from "constructs";
 import { generate_composite_string } from "./utilities";
 
-export function createBackendCloudFront(scope: Construct, websiteBucket: s3.Bucket, stack_name: string) {
-    // Create CloudFront Origin Access Identity (OAI) - simpler approach
-    const originAccessIdentity = new cloudfront.OriginAccessIdentity(
+export function createCloudFront(
+    scope: Construct,
+    websiteBucket: s3.Bucket,
+    stack_name: string,
+    domainName: string,
+    certificate: acm.ICertificate,
+): cloudfront.Distribution {
+    // Instruct Google, AI crawlers and browsers to index and follow links.
+    // Redundant with robots.txt but honoured by crawlers that inspect HTTP headers directly.
+    const responseHeadersPolicy = new cloudfront.ResponseHeadersPolicy(
         scope,
-        generate_composite_string("CloudFrontOriginAccessIdentity", stack_name, "-"),
+        generate_composite_string("ResponseHeadersPolicy", stack_name, "-"),
         {
-            comment: "Access from CloudFront to S3 bucket",
-        }
+            customHeadersBehavior: {
+                customHeaders: [
+                    {
+                        header: "X-Robots-Tag",
+                        value: "index, follow",
+                        override: true,
+                    },
+                ],
+            },
+        },
     );
 
-    // Grant CloudFront access to the S3 bucket
-    websiteBucket.grantRead(originAccessIdentity);
-
-    // Create CloudFront distribution
     const distribution = new cloudfront.Distribution(
         scope,
         generate_composite_string("WebsiteDistribution", stack_name, "-"),
         {
+            certificate,
+            domainNames: [domainName, `www.${domainName}`],
             defaultBehavior: {
-                origin: new origins.S3Origin(websiteBucket, {
-                    originAccessIdentity,
-                }),
+                // OAC keeps the bucket private; CDK automatically adds the required bucket policy
+                origin: origins.S3BucketOrigin.withOriginAccessControl(websiteBucket),
                 viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
                 cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
+                responseHeadersPolicy,
             },
             defaultRootObject: "index.html",
+            // SPA routing: serve index.html for 403/404 so the client-side router can handle the path.
+            // ttl: 0 prevents CloudFront from caching error responses.
             errorResponses: [
-                {
-                    httpStatus: 404,
-                    responseHttpStatus: 200,
-                    responsePagePath: "/index.html",
-                },
-                {
-                    httpStatus: 403,
-                    responseHttpStatus: 200,
-                    responsePagePath: "/index.html",
-                },
+                { httpStatus: 403, responseHttpStatus: 200, responsePagePath: "/index.html", ttl: Duration.seconds(0) },
+                { httpStatus: 404, responseHttpStatus: 200, responsePagePath: "/index.html", ttl: Duration.seconds(0) },
             ],
-        }
+        },
     );
 
     return distribution;
