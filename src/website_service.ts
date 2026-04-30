@@ -20,47 +20,62 @@ export class WebsiteService extends Construct {
 
         const prefix = `${stack_name}-${resource_region}-${stage}`;
 
-        // Look up the existing hosted zone for the domain
-        const zone = route53.HostedZone.fromLookup(this, "Zone", {
-            domainName: domain_name,
-        });
+        // A domain is considered configured when both a non-sentinel domain name and a
+        // certificate ARN are present. Without them the stack deploys S3 + CloudFront only,
+        // and the CloudFront *.cloudfront.net URL is used for access.
+        const hasDomain =
+            certificate_arn !== "" &&
+            domain_name !== "" &&
+            domain_name !== "none";
 
-        // Import the ACM certificate by ARN — must have been deployed to us-east-1
-        const certificate = acm.Certificate.fromCertificateArn(this, "ImportedCertificate", certificate_arn);
+        const certificate = hasDomain
+            ? acm.Certificate.fromCertificateArn(this, "ImportedCertificate", certificate_arn)
+            : undefined;
 
         // Create S3 buckets and deploy the frontend distribution
         const { frontendBucket } = createBuckets(this, stack_name, stage, prefix, frontend_type);
 
-        // Create the CloudFront distribution with the custom domain and certificate
-        const distribution = createCloudFront(this, frontendBucket, stack_name, domain_name, certificate);
+        // Create the CloudFront distribution — custom domain/cert are optional
+        const distribution = createCloudFront(
+            this,
+            frontendBucket,
+            stack_name,
+            hasDomain ? domain_name : undefined,
+            certificate,
+        );
 
-        // Route53 A alias records pointing to the CloudFront distribution.
-        // EvaluateTargetHealth must be false — CloudFront alias targets do not support it.
-        // Z2FDTNDATAQYW2 is the fixed hosted zone ID for all CloudFront distributions.
-        const cfHostedZoneId = "Z2FDTNDATAQYW2";
-        const cfDnsName = distribution.distributionDomainName;
+        if (hasDomain) {
+            // Look up the existing hosted zone — must exist before deployment
+            const zone = route53.HostedZone.fromLookup(this, "Zone", { domainName: domain_name });
 
-        new route53.CfnRecordSet(this, "website-apex-record", {
-            hostedZoneId: zone.hostedZoneId,
-            name: `${domain_name}.`,
-            type: "A",
-            aliasTarget: {
-                dnsName: cfDnsName,
-                hostedZoneId: cfHostedZoneId,
-                evaluateTargetHealth: false,
-            },
-        });
+            // Route53 A alias records pointing to the CloudFront distribution.
+            // EvaluateTargetHealth must be false — CloudFront alias targets do not support it.
+            // Z2FDTNDATAQYW2 is the fixed hosted zone ID for all CloudFront distributions.
+            const cfHostedZoneId = "Z2FDTNDATAQYW2";
+            const cfDnsName = distribution.distributionDomainName;
 
-        new route53.CfnRecordSet(this, "website-www-record", {
-            hostedZoneId: zone.hostedZoneId,
-            name: `www.${domain_name}.`,
-            type: "A",
-            aliasTarget: {
-                dnsName: cfDnsName,
-                hostedZoneId: cfHostedZoneId,
-                evaluateTargetHealth: false,
-            },
-        });
+            new route53.CfnRecordSet(this, "website-apex-record", {
+                hostedZoneId: zone.hostedZoneId,
+                name: `${domain_name}.`,
+                type: "A",
+                aliasTarget: {
+                    dnsName: cfDnsName,
+                    hostedZoneId: cfHostedZoneId,
+                    evaluateTargetHealth: false,
+                },
+            });
+
+            new route53.CfnRecordSet(this, "website-www-record", {
+                hostedZoneId: zone.hostedZoneId,
+                name: `www.${domain_name}.`,
+                type: "A",
+                aliasTarget: {
+                    dnsName: cfDnsName,
+                    hostedZoneId: cfHostedZoneId,
+                    evaluateTargetHealth: false,
+                },
+            });
+        }
 
         // CloudFormation outputs
         let exportName: string;
@@ -83,10 +98,12 @@ export class WebsiteService extends Construct {
             value: `https://${distribution.distributionDomainName}`,
         });
 
-        exportName = generate_composite_string("CustomDomain-website", stack_name, "-");
-        new CfnOutput(this, "CustomDomain-website", {
-            exportName: exportName,
-            value: `https://${domain_name}`,
-        });
+        if (hasDomain) {
+            exportName = generate_composite_string("CustomDomain-website", stack_name, "-");
+            new CfnOutput(this, "CustomDomain-website", {
+                exportName: exportName,
+                value: `https://${domain_name}`,
+            });
+        }
     }
 }

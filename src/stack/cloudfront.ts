@@ -10,8 +10,8 @@ export function createCloudFront(
     scope: Construct,
     websiteBucket: s3.Bucket,
     stack_name: string,
-    domainName: string,
-    certificate: acm.ICertificate,
+    domainName?: string,
+    certificate?: acm.ICertificate,
 ): cloudfront.Distribution {
     // Instruct Google, AI crawlers and browsers to index and follow links.
     // Redundant with robots.txt but honoured by crawlers that inspect HTTP headers directly.
@@ -35,8 +35,11 @@ export function createCloudFront(
         scope,
         generate_composite_string("WebsiteDistribution", stack_name, "-"),
         {
-            certificate,
-            domainNames: [domainName, `www.${domainName}`],
+            // Attach certificate and custom domain names only when both are provided.
+            // When omitted the distribution is reachable via its default *.cloudfront.net URL.
+            ...(certificate && domainName
+                ? { certificate, domainNames: [domainName, `www.${domainName}`] }
+                : {}),
             defaultBehavior: {
                 // OAC keeps the bucket private; CDK automatically adds the required bucket policy
                 origin: origins.S3BucketOrigin.withOriginAccessControl(websiteBucket),

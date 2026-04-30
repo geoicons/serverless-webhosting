@@ -5,7 +5,8 @@ const STACK_NAME = process.env.STACK_NAME || "serverless-website-stack";
 const STAGE = process.env.STAGE || "prod";
 const RESOURCE_REGION = process.env.RESOURCE_REGION || "ap-southeast-2";
 const ACCOUNT = process.env.ACCOUNT || "444999777111";
-const DOMAIN_NAME = process.env.DOMAIN_NAME || "website.com";
+// "none" is the sentinel value meaning: no custom domain, deploy CloudFront-only
+const DOMAIN_NAME = process.env.DOMAIN_NAME || "none";
 const CERTIFICATE_ARN = process.env.CERTIFICATE_ARN || "";
 const FRONTEND_TYPE = process.env.FRONTEND_TYPE || "vue";
 

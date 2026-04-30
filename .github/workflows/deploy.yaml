@@ -7,9 +7,9 @@ on:
     workflow_dispatch:
         inputs:
             domain-name:
-                description: "Bare domain name (e.g. website.com) — no protocol, no www"
+                description: "Bare domain name (e.g. website.com) — leave as 'none' to deploy CloudFront-only without a custom domain"
                 required: false
-                default: "website.com"
+                default: "none"
             aws-region:
                 description: "AWS region for the website stack (e.g. ap-southeast-2)"
                 required: false
@@ -17,33 +17,39 @@ on:
             account-id:
                 description: "AWS account ID"
                 required: false
-                default: "123456789012"
+                default: "495599777527"
             frontend-type:
                 description: "Frontend type: vue or react"
                 required: false
                 default: "vue"
 
 jobs:
+    # Only runs when a real domain name is provided (not 'none' and not empty).
+    # On a plain push to main the default is 'none', so this job is skipped.
     deploy-certificate:
+        if: ${{ (github.event.inputs.domain-name || 'none') != 'none' }}
         uses: ./.github/workflows/deploy_certificate_base.yaml
         with:
-            domain-name: ${{ github.event.inputs.domain-name || 'website.com' }}
-            account-id: ${{ github.event.inputs.account-id || '123456789012' }}
+            domain-name: ${{ github.event.inputs.domain-name || 'none' }}
+            account-id: ${{ github.event.inputs.account-id || '495599777527' }}
             stack-name: "webhosting-certificate-stack"
         secrets:
             AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID_PROD }}
             AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY_PROD }}
 
+    # Always runs after deploy-certificate, whether it succeeded or was skipped.
+    # When skipped, certificate-arn will be empty and the stack deploys without a custom domain.
     deploy-website:
-        needs: deploy-certificate
+        needs: [deploy-certificate]
+        if: ${{ always() && (needs.deploy-certificate.result == 'success' || needs.deploy-certificate.result == 'skipped') }}
         uses: ./.github/workflows/deploy_website_base.yaml
         with:
-            domain-name: ${{ github.event.inputs.domain-name || 'website.com' }}
+            domain-name: ${{ github.event.inputs.domain-name || 'none' }}
             aws-region: ${{ github.event.inputs.aws-region || 'ap-southeast-2' }}
-            account-id: ${{ github.event.inputs.account-id || '123456789012' }}
+            account-id: ${{ github.event.inputs.account-id || '495599777527' }}
             frontend-type: ${{ github.event.inputs.frontend-type || 'vue' }}
             stack-name: "webhosting-website-stack"
-            certificate-arn: ${{ needs.deploy-certificate.outputs.certificate-arn }}
+            certificate-arn: ${{ needs.deploy-certificate.outputs.certificate-arn || '' }}
         secrets:
             AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID_PROD }}
             AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY_PROD }}

@@ -1,23 +1,36 @@
 # Serverless Web Hosting with AWS CDK
 
-A generic static website hosting solution built with AWS CDK. Deploys any Vue or React site to S3, distributes it globally via CloudFront with a custom domain and ACM certificate, and wires up Route53 DNS — all parameterized so it can host any domain without code changes.
+A generic static website hosting solution built with AWS CDK. Deploys any Vue or React site to S3 and distributes it globally via CloudFront. The domain, certificate, and Route53 DNS wiring are all optional — you can deploy a fully working CloudFront URL immediately and add a custom domain later.
 
-## Overview
+## Deployment Modes
 
-Two CDK stacks are deployed in sequence:
+### CloudFront-only (default)
 
-1. **Certificate stack** (`src/certificate/`) — always deployed to `us-east-1`. Creates a wildcard ACM certificate (`*.domain.com` + apex SAN) with DNS validation against an existing Route53 hosted zone. Outputs the certificate ARN.
-2. **Website stack** (`src/`) — deployed to any region. Creates the S3 bucket, deploys the frontend build, creates a CloudFront distribution with the ACM certificate and custom domain names, and creates Route53 A alias records for the apex and `www` subdomains.
+Set `domain-name` to `none` (or leave it unset). Deploys S3 + CloudFront only. No certificate or Route53 records are created. The stack outputs a `*.cloudfront.net` URL you can use straight away.
+
+```
+push to main  →  deploy-website  →  CloudFrontDistributionUrl output
+```
+
+### Custom domain
+
+Set `domain-name` to a real domain (e.g. `example.com`). Requires an existing Route53 hosted zone for that domain. Deploys the certificate stack first, then wires up CloudFront with the custom domain and creates Route53 A records for the apex and `www`.
+
+```
+push to main (domain-name=example.com)
+  └── deploy-certificate  →  ACM wildcard cert in us-east-1
+        └── deploy-website  →  CloudFront + Route53 A records
+```
 
 ## AWS Resources Created
 
-| Resource                | Details                                                              |
-| ----------------------- | -------------------------------------------------------------------- |
-| ACM Certificate         | Wildcard + apex, us-east-1, DNS validated                            |
-| S3 Bucket (frontend)    | Private, accessed via CloudFront OAC                                 |
-| S3 Bucket (public)      | Public read, for static assets                                       |
-| CloudFront Distribution | OAC origin, HTTPS redirect, SPA error responses, X-Robots-Tag header |
-| Route53 A Records       | Apex (`domain.com`) and `www.domain.com` alias to CloudFront         |
+| Resource | Mode | Details |
+|---|---|---|
+| S3 Bucket (frontend) | Both | Private, accessed via CloudFront OAC |
+| S3 Bucket (public) | Both | Public read, for static assets |
+| CloudFront Distribution | Both | OAC origin, HTTPS redirect, SPA error responses, X-Robots-Tag header |
+| ACM Certificate | Custom domain only | Wildcard + apex, us-east-1, DNS validated |
+| Route53 A Records | Custom domain only | Apex (`domain.com`) and `www.domain.com` alias to CloudFront |
 
 ## Prerequisites
 
@@ -130,12 +143,12 @@ push to main
 
 When triggered manually via `workflow_dispatch`, all four inputs can be overridden. On a `push` the defaults apply.
 
-| Input           | Default          | Description                         |
-| --------------- | ---------------- | ----------------------------------- |
-| `domain-name`   | `website.com`    | Bare domain — no protocol, no `www` |
-| `aws-region`    | `ap-southeast-2` | Region for the website stack        |
-| `account-id`    | `444999777555`   | AWS account ID                      |
-| `frontend-type` | `vue`            | `vue` or `react`                    |
+| Input           | Default          | Description                                                          |
+| --------------- | ---------------- | -------------------------------------------------------------------- |
+| `domain-name`   | `none`           | Bare domain — no protocol, no `www`. Use `none` for CloudFront-only mode |
+| `aws-region`    | `ap-southeast-2` | Region for the website stack                                         |
+| `account-id`    | `495599777527`   | AWS account ID                                                       |
+| `frontend-type` | `vue`            | `vue` or `react`                                                     |
 
 ### Required GitHub Secrets
 
