@@ -1,0 +1,94 @@
+on:
+    workflow_call:
+        inputs:
+            domain-name:
+                type: string
+                required: true
+
+            account-id:
+                type: string
+                required: true
+
+            stack-name:
+                type: string
+                required: true
+
+        secrets:
+            AWS_ACCESS_KEY_ID:
+                required: true
+
+            AWS_SECRET_ACCESS_KEY:
+                required: true
+
+        outputs:
+            certificate-arn:
+                description: "ARN of the deployed ACM certificate"
+                value: ${{ jobs.cdk_deploy.outputs.certificate-arn }}
+
+defaults:
+    run:
+        shell: bash
+
+jobs:
+    cdk_deploy:
+        name: "Deploy Certificate Stack to us-east-1"
+        runs-on: ubuntu-latest
+        outputs:
+            certificate-arn: ${{ steps.get-cert-arn.outputs.certificate-arn }}
+        steps:
+            - name: "Checkout"
+              uses: actions/checkout@v4
+
+            - name: "Setup Node"
+              uses: actions/setup-node@v4
+              with:
+                  node-version: 22
+
+            - name: "Setup CDK"
+              run: yarn global add aws-cdk
+
+            - name: "Configure AWS Credentials"
+              uses: aws-actions/configure-aws-credentials@v4
+              with:
+                  aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+                  aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+                  aws-region: us-east-1
+
+            - name: "Install Dependencies"
+              run: yarn install
+
+            - name: "Build"
+              run: yarn build
+
+            - name: "Clean CDK Out"
+              run: rm -rf cdk.out
+
+            - name: "Synthesize Certificate Stack"
+              run: |
+                  export AWS_ACCESS_KEY_ID=${{ secrets.AWS_ACCESS_KEY_ID }}
+                  export AWS_SECRET_ACCESS_KEY=${{ secrets.AWS_SECRET_ACCESS_KEY }}
+                  export AWS_REGION=us-east-1
+                  export DOMAIN_NAME=${{ inputs.domain-name }}
+                  export ACCOUNT=${{ inputs.account-id }}
+                  export STACK_NAME=${{ inputs.stack-name }}
+                  yarn cdk synth --app "node ./src/certificate/app.js" || { echo "CDK synth failed"; exit 1; }
+
+            - name: "Deploy Certificate Stack"
+              run: |
+                  export AWS_ACCESS_KEY_ID=${{ secrets.AWS_ACCESS_KEY_ID }}
+                  export AWS_SECRET_ACCESS_KEY=${{ secrets.AWS_SECRET_ACCESS_KEY }}
+                  export AWS_REGION=us-east-1
+                  export DOMAIN_NAME=${{ inputs.domain-name }}
+                  export ACCOUNT=${{ inputs.account-id }}
+                  export STACK_NAME=${{ inputs.stack-name }}
+                  yarn cdk deploy --app "node ./src/certificate/app.js" --require-approval never || { echo "CDK deploy failed"; exit 1; }
+
+            - name: "Get Certificate ARN"
+              id: get-cert-arn
+              run: |
+                  CERT_ARN=$(aws cloudformation describe-stacks \
+                    --stack-name ${{ inputs.stack-name }} \
+                    --region us-east-1 \
+                    --query "Stacks[0].Outputs[?OutputKey=='CertificateArn'].OutputValue" \
+                    --output text)
+                  echo "certificate-arn=$CERT_ARN" >> $GITHUB_OUTPUT

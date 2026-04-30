@@ -1,19 +1,45 @@
-import * as RequestRocket_service from "./RequestRocket_service";
+import * as website_service from "./website_service";
 import * as cdk from "aws-cdk-lib";
 
-// Get the stack name from the environment; use the default value if it is not present
-const STACK_NAME = process.env.STACK_NAME || "RequestRocket-website-test";
-const STAGE = process.env.STAGE || "dev";
+const STACK_NAME = process.env.STACK_NAME || "serverless-website-stack";
+const STAGE = process.env.STAGE || "prod";
 const RESOURCE_REGION = process.env.RESOURCE_REGION || "ap-southeast-2";
+const ACCOUNT = process.env.ACCOUNT || "444999777111";
+const DOMAIN_NAME = process.env.DOMAIN_NAME || "website.com";
+const CERTIFICATE_ARN = process.env.CERTIFICATE_ARN || "";
+const FRONTEND_TYPE = process.env.FRONTEND_TYPE || "vue";
 
-export class RequestRocketStack extends cdk.Stack {
+export class WebhostingStack extends cdk.Stack {
     constructor(scope: cdk.App, id: string, props?: cdk.StackProps) {
         super(scope, id, props);
 
-        new RequestRocket_service.JSONService(this, STACK_NAME, STAGE, RESOURCE_REGION);
+        new website_service.WebsiteService(
+            this,
+            STACK_NAME,
+            STAGE,
+            RESOURCE_REGION,
+            DOMAIN_NAME,
+            CERTIFICATE_ARN,
+            FRONTEND_TYPE,
+        );
     }
 }
 
-const app = new cdk.App();
-new RequestRocketStack(app, STACK_NAME);
+// Enable cross-region CDK features — required when a CloudFront distribution
+// in one region references an ACM certificate that lives in us-east-1.
+const app = new cdk.App({
+    context: {
+        "@aws-cdk/core:enableCrossRegionReferences": true,
+        "@aws-cdk/aws-cloudfront:crossRegionReferences": true,
+    },
+});
+
+new WebhostingStack(app, STACK_NAME, {
+    env: {
+        account: ACCOUNT,
+        region: RESOURCE_REGION,
+    },
+    crossRegionReferences: true,
+});
+
 app.synth();

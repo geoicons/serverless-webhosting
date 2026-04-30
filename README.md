@@ -1,318 +1,308 @@
 # Serverless Web Hosting with AWS CDK
 
-A serverless web hosting infrastructure solution built with AWS CDK (Cloud Development Kit) that deploys static websites to S3 and distributes them globally via CloudFront CDN. This project supports both **React** and **Vue.js** frontends with automated deployment pipelines.
+A generic static website hosting solution built with AWS CDK. Deploys any Vue or React site to S3, distributes it globally via CloudFront with a custom domain and ACM certificate, and wires up Route53 DNS — all parameterized so it can host any domain without code changes.
 
-## 🎯 Overview
+## Overview
 
-This project provides a complete Infrastructure as Code (IaC) solution for hosting static websites on AWS. It automatically provisions and configures:
+Two CDK stacks are deployed in sequence:
 
-- **S3 Buckets** for storing frontend assets and public files
-- **CloudFront Distribution** for global content delivery with HTTPS
-- **Origin Access Identity (OAI)** for secure S3 access
-- **Environment-specific configurations** (development, production)
-- **Automated asset deployment** from your built frontend applications
+1. **Certificate stack** (`src/certificate/`) — always deployed to `us-east-1`. Creates a wildcard ACM certificate (`*.domain.com` + apex SAN) with DNS validation against an existing Route53 hosted zone. Outputs the certificate ARN.
+2. **Website stack** (`src/`) — deployed to any region. Creates the S3 bucket, deploys the frontend build, creates a CloudFront distribution with the ACM certificate and custom domain names, and creates Route53 A alias records for the apex and `www` subdomains.
 
-## ✨ Features
+## AWS Resources Created
 
-- 🚀 **Serverless Architecture** - No servers to manage, pay only for what you use
-- 🌍 **Global CDN** - CloudFront distribution for low-latency content delivery worldwide
-- 🔒 **Secure by Default** - HTTPS redirection and private S3 buckets with OAI
-- 🎨 **Multi-Framework Support** - Choose between React or Vue.js frontends
-- 🔄 **SPA Routing Support** - Proper error handling for client-side routing (404/403 → index.html)
-- 🏗️ **Infrastructure as Code** - Version-controlled infrastructure with AWS CDK
-- 🔧 **Environment Management** - Separate configurations for dev/test/prod environments
-- ⚡ **Optimized Caching** - CloudFront caching policies for improved performance
+| Resource                | Details                                                              |
+| ----------------------- | -------------------------------------------------------------------- |
+| ACM Certificate         | Wildcard + apex, us-east-1, DNS validated                            |
+| S3 Bucket (frontend)    | Private, accessed via CloudFront OAC                                 |
+| S3 Bucket (public)      | Public read, for static assets                                       |
+| CloudFront Distribution | OAC origin, HTTPS redirect, SPA error responses, X-Robots-Tag header |
+| Route53 A Records       | Apex (`domain.com`) and `www.domain.com` alias to CloudFront         |
 
-## 📋 Prerequisites
+## Prerequisites
 
-Before you begin, ensure you have the following installed:
+### 1. Node.js and Yarn
 
-- **Node.js** (v20 or later) and **Yarn** package manager
-- **AWS CLI** configured with appropriate credentials
-- **AWS CDK CLI** - Install globally with `npm install -g aws-cdk`
-- An **AWS Account** with appropriate permissions to create:
-  - S3 Buckets
-  
-  - CloudFront Distributions
-  - IAM Roles and Policies
-
-### AWS Credentials Setup
-
-Configure your AWS credentials using one of these methods:
+Node.js v20 or later is required. Install Yarn if you don't have it:
 
 ```bash
-# Method 1: Using AWS CLI
-aws configure
+node --version        # must be >= 20
+npm install -g yarn
+yarn --version
+```
 
-# Method 2: Environment variables
+### 2. AWS CDK CLI
+
+```bash
+yarn global add aws-cdk
+cdk --version
+```
+
+### 3. AWS Account and Permissions
+
+The deploying IAM user or role needs permissions for:
+
+- `acm:*` — create and describe certificates
+- `s3:*` — create buckets, upload objects, manage policies
+- `cloudfront:*` — create and update distributions
+- `route53:*` — look up hosted zones, create/update records
+- `cloudformation:*` — create and update stacks
+- `iam:CreateRole`, `iam:AttachRolePolicy`, `iam:PassRole` — CDK creates Lambda-backed custom resources for `BucketDeployment`
+- `lambda:*` — CDK BucketDeployment uses a Lambda function to sync S3 content
+
+### 4. CDK Bootstrap
+
+If this is the first CDK deployment in the target account and region, bootstrap CDK first:
+
+```bash
 export AWS_ACCESS_KEY_ID="your-access-key"
 export AWS_SECRET_ACCESS_KEY="your-secret-key"
-export AWS_DEFAULT_REGION="ap-southeast-2"
+
+# Bootstrap the website stack region
+cdk bootstrap aws://ACCOUNT_ID/ap-southeast-2
+
+# Bootstrap us-east-1 for the certificate stack
+cdk bootstrap aws://ACCOUNT_ID/us-east-1
 ```
 
-## 🚀 Quick Start
+### 5. Route53 Hosted Zone
 
-### 1. Install Dependencies
+The target domain must already have a public hosted zone in Route53 **before** deployment. The certificate stack performs a `HostedZone.fromLookup` to validate the domain — it does not create the hosted zone.
+
+To check whether a hosted zone exists:
 
 ```bash
-# Install root dependencies and both frontend dependencies
-yarn installall
-
-# Or install individually
-yarn install              # CDK dependencies
-yarn installreact         # React frontend dependencies
-yarn installvue           # Vue frontend dependencies
+aws route53 list-hosted-zones-by-name --dns-name example.com
 ```
 
-### 2. Build Your Frontend
+If one doesn't exist, create it in the AWS Console or via CLI, then update your domain registrar's nameservers to match the NS records Route53 assigns.
 
-```bash
-# Build all frontends
-yarn buildall
+### 6. GitHub Repository Secrets
 
-# Or build individually
-yarn buildreact           # Build React frontend
-yarn buildvue             # Build Vue frontend
-```
+For automated deployment via GitHub Actions, add these secrets to the repository (`Settings → Secrets and variables → Actions`):
 
-### 3. Configure Your Deployment
+| Secret                       | Description                               |
+| ---------------------------- | ----------------------------------------- |
+| `AWS_ACCESS_KEY_ID_PROD`     | AWS access key for the deployment account |
+| `AWS_SECRET_ACCESS_KEY_PROD` | AWS secret key for the deployment account |
 
-Set environment variables to customize your deployment:
-
-```bash
-# Optional: Set stack name (defaults to "RequestRocket-website-test")
-export STACK_NAME="my-website-stack"
-
-# Optional: Set stage (defaults to "dev")
-export STAGE="prod"
-
-# Optional: Set AWS region (defaults to "ap-southeast-2")
-export RESOURCE_REGION="us-east-1"
-```
-
-### 4. Deploy to AWS
-
-```bash
-# Compile TypeScript and deploy
-yarn build
-yarn deploy
-
-# Or use CDK commands directly
-cdk synth                 # Preview CloudFormation template
-cdk diff                  # Preview changes
-cdk deploy                # Deploy to AWS
-```
-
-After deployment, the CloudFront URL will be displayed in the output. Your website will be accessible at:
-```
-https://[distribution-id].cloudfront.net
-```
-
-## 📁 Project Structure
+## Project Structure
 
 ```
 serverless-webhosting/
 ├── src/
-│   ├── app.ts                    # Main CDK application entry point
-│   ├── jsonrest_service.ts       # Main service construct
+│   ├── app.ts                      # Website stack entry point
+│   ├── website_service.ts          # Main construct (Route53 + cert + S3 + CloudFront)
+│   ├── certificate/
+│   │   ├── app.ts                  # Certificate stack entry point
+│   │   └── certificate_service.ts  # ACM certificate construct
 │   ├── stack/
-│   │   ├── buckets.ts            # S3 bucket configurations
-│   │   ├── cloudfront.ts         # CloudFront distribution setup
-│   │   └── utilities.ts          # Helper functions
-│   ├── reactfrontend/            # React application
-│   │   ├── src/                  # React source files
-│   │   ├── dist/                 # Build output (generated)
-│   │   └── package.json
-│   ├── vuefrontend/              # Vue application
-│   │   ├── src/                  # Vue source files
-│   │   ├── dist/                 # Build output (generated)
-│   │   └── package.json
-│   └── public/                   # Static assets (logos, images, etc.)
-├── package.json                  # Root package configuration
-├── cdk.json                      # CDK configuration
-├── tsconfig.json                 # TypeScript configuration
-└── README.md                     # This file
+│   │   ├── buckets.ts              # S3 bucket + BucketDeployment
+│   │   ├── cloudfront.ts           # CloudFront distribution (OAC)
+│   │   └── utilities.ts            # Naming helpers
+│   ├── reactfrontend/              # React template app
+│   ├── vuefrontend/                # Vue template app
+│   └── public/                     # Static assets deployed to public bucket
+├── .github/workflows/
+│   ├── deploy.yaml                 # Trigger: push to main or workflow_dispatch
+│   ├── deploy_certificate_base.yaml # Reusable: certificate stack deploy
+│   └── deploy_website_base.yaml    # Reusable: website stack deploy
+├── cdk.json                        # CDK app entry (node ./src/app.js)
+├── package.json
+└── tsconfig.json
 ```
 
-## 🎨 Frontend Development
+## Automated Deployment (GitHub Actions)
 
-### React Frontend
+Push to `main` triggers `deploy.yaml`, which runs two jobs in sequence:
+
+```
+push to main
+  └── deploy-certificate  (deploy_certificate_base.yaml)
+        ├── Deploys ACM certificate to us-east-1
+        ├── Outputs certificate ARN
+        └── deploy-website  (needs: deploy-certificate)
+              ├── Installs + builds frontend
+              └── Deploys S3 + CloudFront + Route53
+```
+
+### Workflow Inputs
+
+When triggered manually via `workflow_dispatch`, all four inputs can be overridden. On a `push` the defaults apply.
+
+| Input           | Default          | Description                         |
+| --------------- | ---------------- | ----------------------------------- |
+| `domain-name`   | `website.com`    | Bare domain — no protocol, no `www` |
+| `aws-region`    | `ap-southeast-2` | Region for the website stack        |
+| `account-id`    | `444999777555`   | AWS account ID                      |
+| `frontend-type` | `vue`            | `vue` or `react`                    |
+
+### Required GitHub Secrets
+
+| Secret                       | Used for    |
+| ---------------------------- | ----------- |
+| `AWS_ACCESS_KEY_ID_PROD`     | Both stacks |
+| `AWS_SECRET_ACCESS_KEY_PROD` | Both stacks |
+
+## Local Development
+
+### Install Dependencies
 
 ```bash
-# Navigate to React frontend
-cd src/reactfrontend
-
-# Development server
-yarn dev                  # Starts on http://localhost:5173
-
-# Build for production
-yarn build
-
-# Preview production build
-yarn preview
+yarn installall       # root + react + vue frontends
 ```
 
-### Vue Frontend
+### Build
 
 ```bash
-# Navigate to Vue frontend
-cd src/vuefrontend
-
-# Development server
-yarn dev                  # Starts on http://localhost:5173
-
-# Build for production
-yarn build
-
-# Preview production build
-yarn preview
+yarn buildall         # compiles TypeScript + builds both frontends
+yarn build            # TypeScript only (CDK stack)
+yarn buildvue         # Vue frontend only
+yarn buildreact       # React frontend only
 ```
 
-## ⚙️ Configuration
+### Deploy Locally
 
-### Choosing Between React and Vue
+Set the required environment variables, then synthesize or deploy:
 
-In `src/jsonrest_service.ts`, line 32, specify which frontend to deploy:
+```bash
+# Certificate stack
+export DOMAIN_NAME="example.com"
+export ACCOUNT="123456789012"
+export STACK_NAME="webhosting-certificate-stack"
+yarn cdk synth --app "node ./src/certificate/app.js"
+yarn cdk deploy --app "node ./src/certificate/app.js" --require-approval never
 
-```typescript
-const { frontendBucket, publicBucket, ... } = createBuckets(
-    this,
-    stack_name,
-    stage,
-    prefix,
-    "vue"  // Change to "react" for React frontend
-);
+# Website stack (after certificate is deployed)
+export DOMAIN_NAME="example.com"
+export CERTIFICATE_ARN="arn:aws:acm:us-east-1:123456789012:certificate/..."
+export RESOURCE_REGION="ap-southeast-2"
+export ACCOUNT="123456789012"
+export STACK_NAME="webhosting-website-stack"
+export FRONTEND_TYPE="vue"
+yarn cdk synth
+yarn deploy
 ```
 
-### Environment Stages
+### CDK Commands
 
-The project supports different stages with automatic resource management:
+```bash
+yarn cdk synth        # preview CloudFormation template
+yarn cdk diff         # diff against deployed stack
+yarn cdk destroy      # tear down the stack
+```
 
-- **Development/Test** (`dev`): Resources are automatically deleted when stack is destroyed
-- **Production** (`prod`): Resources are retained for safety
+## Environment Variables
 
-### Stack Naming Convention
+### Website stack (`src/app.ts`)
 
-Resources are named using the pattern:
+| Variable          | Default                    | Description                                  |
+| ----------------- | -------------------------- | -------------------------------------------- |
+| `STACK_NAME`      | `serverless-website-stack` | CloudFormation stack name                    |
+| `STAGE`           | `prod`                     | Controls S3 removal policy (`prod` = RETAIN) |
+| `RESOURCE_REGION` | `ap-southeast-2`           | AWS region for the stack                     |
+| `ACCOUNT`         | `123456789012`             | AWS account ID                               |
+| `DOMAIN_NAME`     | `website.com`              | Bare domain name                             |
+| `CERTIFICATE_ARN` | _(required)_               | ACM certificate ARN from certificate stack   |
+| `FRONTEND_TYPE`   | `vue`                      | `vue` or `react`                             |
+
+### Certificate stack (`src/certificate/app.ts`)
+
+| Variable      | Default                        | Description               |
+| ------------- | ------------------------------ | ------------------------- |
+| `STACK_NAME`  | `serverless-certificate-stack` | CloudFormation stack name |
+| `ACCOUNT`     | `123456789012`                 | AWS account ID            |
+| `DOMAIN_NAME` | `website.com`                  | Bare domain name          |
+
+## Stack Outputs
+
+### Certificate stack
+
+| Output           | Description                         |
+| ---------------- | ----------------------------------- |
+| `CertificateArn` | ARN of the wildcard ACM certificate |
+
+### Website stack
+
+| Output                              | Description                              |
+| ----------------------------------- | ---------------------------------------- |
+| `FrontendBucketName-website`        | S3 bucket name serving the frontend      |
+| `FrontendBucketArn-website`         | ARN of the frontend bucket               |
+| `CloudFrontDistributionUrl-website` | CloudFront distribution URL              |
+| `CustomDomain-website`              | Custom domain URL (`https://domain.com`) |
+
+```bash
+aws cloudformation describe-stacks \
+  --stack-name webhosting-website-stack \
+  --query 'Stacks[0].Outputs'
+```
+
+## Resource Naming
+
+Resources follow the pattern:
+
 ```
 {STACK_NAME}-{RESOURCE_REGION}-{STAGE}-{RESOURCE_TYPE}
 ```
 
-Example: `my-website-ap-southeast-2-prod-frontend`
+Example with `STACK_NAME=serverless-website-stack`, `RESOURCE_REGION=ap-southeast-2`, `STAGE=prod`:
 
-## 🔧 AWS CDK Commands
-
-```bash
-# List all stacks
-cdk list
-
-# Synthesize CloudFormation template
-cdk synth
-
-# Compare deployed stack with current state
-cdk diff
-
-# Deploy stack
-cdk deploy
-
-# Deploy without approval prompts
-cdk deploy --require-approval never
-
-# Destroy stack and all resources
-cdk destroy
+```
+webhosting-website-stack-ap-southeast-2-prod-frontend   (S3 bucket)
+webhosting-website-stack-ap-southeast-2-prod-public     (public S3 bucket)
 ```
 
-## 📊 Stack Outputs
+## Frontend Development
 
-After deployment, the following outputs are available:
+Both frontends are template starter apps. Replace them with your own site or use them as a starting point.
 
-- **FrontendBucketName** - Name of the S3 bucket hosting your frontend
-- **FrontendBucketArn** - ARN of the frontend bucket
-- **CloudFrontDistributionUrl** - Public URL to access your website
-
-Access outputs via:
 ```bash
-aws cloudformation describe-stacks --stack-name YOUR_STACK_NAME --query 'Stacks[0].Outputs'
+# Vue — starts on http://localhost:3000
+cd src/vuefrontend && yarn dev
+
+# React — starts on http://localhost:5173
+cd src/reactfrontend && yarn dev
 ```
 
-## 🔐 Security Considerations
+Build output (`dist/`) is what gets deployed to S3. The `FRONTEND_TYPE` variable determines which dist folder CDK packages.
 
-- S3 buckets are **private by default** with access only through CloudFront
-- **HTTPS is enforced** via CloudFront viewer protocol policy
-- Public assets bucket has controlled public read access for specific assets
-- Origin Access Identity (OAI) ensures CloudFront is the only way to access S3 content
-- Different retention policies for prod vs dev environments prevent accidental data loss
+## Security
 
-## 🐛 Troubleshooting
+- Frontend S3 bucket is **private**; CloudFront accesses it via **Origin Access Control (OAC)**
+- HTTPS is enforced via CloudFront viewer protocol policy (`REDIRECT_TO_HTTPS`)
+- SPA routing is handled via CloudFront error responses (403/404 → 200 `/index.html`, TTL 0)
+- `X-Robots-Tag: index, follow` response header is applied to all responses
+- Production buckets use `RemovalPolicy.RETAIN` to prevent accidental data loss
 
-### Common Issues
+## Troubleshooting
 
-**1. CDK Deploy Fails with Permission Errors**
+**Certificate validation pending** — DNS validation records are created automatically in Route53. ACM can take a few minutes to detect them and issue the certificate. The CDK deploy will wait until validation completes.
+
+**HostedZone lookup fails during synth** — AWS credentials must be configured before `cdk synth` because the hosted zone lookup requires a live API call. The workflows configure credentials before synth for this reason.
+
+**CloudFront not serving updated content** — CloudFront caches aggressively. Create an invalidation to force a refresh:
+
 ```bash
-# Ensure your AWS credentials have necessary permissions
-aws sts get-caller-identity
+aws cloudfront create-invalidation --distribution-id DIST_ID --paths "/*"
 ```
 
-**2. Frontend Build Directory Not Found**
-```bash
-# Make sure to build frontend before deploying
-yarn buildreact  # or yarn buildvue
-yarn build       # Compile TypeScript
-yarn deploy
-```
+**SPA routes return 404** — Ensure CloudFront error responses are in place (they are by default in this stack). Check that your frontend router is configured for history mode.
 
-**3. CloudFront Distribution Not Updating**
-```bash
-# CloudFront caching can take 10-15 minutes to propagate
-# Create an invalidation to force update:
-aws cloudfront create-invalidation --distribution-id YOUR_DIST_ID --paths "/*"
-```
+## Technology Stack
 
-**4. SPA Routes Return 404**
-- The error responses in `cloudfront.ts` handle this by redirecting 404/403 to index.html
-- Ensure your frontend has proper client-side routing configured
+- **Infrastructure**: AWS CDK v2, TypeScript
+- **Frontend frameworks**: React 19 / Vue 3
+- **Build tools**: Vite
+- **AWS services**: ACM, S3, CloudFront, Route53, CloudFormation
+- **Package manager**: Yarn
+- **CI/CD**: GitHub Actions
 
-## 📚 Technology Stack
-
-- **Infrastructure**: AWS CDK, TypeScript
-- **Frontend Frameworks**: React 19 / Vue 3
-- **Build Tools**: Vite, TypeScript
-- **AWS Services**: S3, CloudFront, CloudFormation
-- **Package Manager**: Yarn
-
-## 🤝 Contributing
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
-
-## 📝 License
+## License
 
 This project is licensed under the **Creative Commons Attribution-NonCommercial 4.0 International License (CC BY-NC 4.0)**.
 
-**You are free to:**
-- ✅ Use this project for personal, educational, or non-commercial purposes
-- ✅ Share and redistribute the code
-- ✅ Modify and build upon the code
-
-**Under these conditions:**
-- 📝 **Attribution** - You must give appropriate credit to the original author
-- 🚫 **Non-Commercial** - You may not use this project for commercial purposes
-
-For commercial use or licensing inquiries, please contact the author.
+You are free to use, share, and modify this project for personal, educational, or non-commercial purposes with attribution. Commercial use requires a separate license — contact the author.
 
 See the [LICENSE](LICENSE) file for full details.
 
-## 👤 Author
-
-**GEO**
-
-## 🔗 Additional Resources
-
-- [AWS CDK Documentation](https://docs.aws.amazon.com/cdk/)
-- [CloudFront Documentation](https://docs.aws.amazon.com/cloudfront/)
-- [React Documentation](https://react.dev/)
-- [Vue.js Documentation](https://vuejs.org/)
-- [Vite Documentation](https://vitejs.dev/)
+**Author: RequestRocket**
